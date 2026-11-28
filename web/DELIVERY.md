@@ -22,7 +22,8 @@ After a delete of the diagram the pointer names, the pointer moves to the open d
 ## Carried forward
 
 - When no saved copy is left in the browser after a delete, the pointer is cleared and the next load still saves a copy of the diagram shown at start-up. That is the same behaviour as a first sign-in on a new browser.
-- Already on main before this change, and unchanged: another open tab can write a deleted diagram's browser copy back; a reopened browser copy can be a personal preset, opened for direct editing.
+- Traced in code, not run: another open tab can write a deleted diagram's browser copy back. That was on main before this change and is unchanged.
+- Traced in code, not run: the newest remaining browser copy can be a personal preset, which then reopens for direct editing. Main could already reach that state by saving a preset; this change adds a delete as a second way into it.
 - The release-readiness checker from PR #2 (`assertReleaseReady`) is still not on main.
 
 ---
