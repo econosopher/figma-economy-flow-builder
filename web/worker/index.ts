@@ -1,5 +1,10 @@
 import { browseCatalog, recordView } from "./catalog";
-import { saveDocument, saveInput } from "./documents";
+import {
+  deleteDocument,
+  removeThumbnails,
+  saveDocument,
+  saveInput,
+} from "./documents";
 import { handleMcp } from "../mcp/server";
 import {
   protectedResource,
@@ -198,15 +203,8 @@ async function handle(request: Request, env: AppEnv): Promise<Response> {
       );
     }
 
-    if (method === "DELETE") {
-      await rest(
-        env,
-        `documents?id=eq.${id}`,
-        { method: "DELETE" },
-        user.token,
-      );
-      return json({ deleted: true });
-    }
+    if (method === "DELETE")
+      return json(await deleteDocument(env, user, documentMatch[1]));
   }
   if (path === "/settings") {
     if (method === "GET") {
@@ -383,18 +381,7 @@ async function handle(request: Request, env: AppEnv): Promise<Response> {
       await rest(env, `publications?id=eq.${id}&owner_id=eq.${user.id}`, {
         method: "DELETE",
       });
-      const response = await fetch(
-        `${env.SUPABASE_URL}/storage/v1/object/gallery-thumbnails`,
-        {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ prefixes: [`${user.id}/${id}.png`] }),
-        },
-      );
-      await response.body?.cancel();
+      await removeThumbnails(env, user.id, [id]);
       return json({ unpublished: true });
     }
   }

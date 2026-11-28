@@ -53,6 +53,12 @@ export function saveLocal(
   localStorage.setItem(`${storagePrefix}last:${owner}`, document.id);
   return next;
 }
+export function removeLocal(id: string, owner = "guest") {
+  localStorage.removeItem(localKey(id, owner));
+  localStorage.removeItem(`${localKey(id, owner)}:recovery`);
+  if (localStorage.getItem(`${storagePrefix}last:${owner}`) === id)
+    localStorage.removeItem(`${storagePrefix}last:${owner}`);
+}
 export function listLocal(owner = "guest"): SavedDocument[] {
   return Object.keys(localStorage)
     .filter(

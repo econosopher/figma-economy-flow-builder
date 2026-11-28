@@ -4,7 +4,12 @@ import type { AppEnv } from "../worker/env";
 import { applyEdits, documentDiff } from "../src/core/edits";
 import { starter, presets } from "../src/core/presets";
 import manifest from "../src/core/presets.manifest.json";
-import { editDiagram, previewChange, validateDraft } from "../mcp/documents";
+import {
+  deleteDiagram,
+  editDiagram,
+  previewChange,
+  validateDraft,
+} from "../mcp/documents";
 import { manifestSchema, submissionInput } from "../mcp/github";
 import { authenticateMcp, mcpUrl } from "../mcp/auth";
 import { browseCatalog, recordView } from "../worker/catalog";
@@ -134,6 +139,35 @@ describe("stable-ID editing", () => {
       false,
     );
   });
+  it("deletes only with edit permission and only the revision that was read", async () => {
+    const request = { documentId: starter.id, expectedRevision: 5 };
+    const denied = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json(false),
+    );
+    vi.stubGlobal("fetch", denied);
+    await expect(
+      deleteDiagram(env(), principal, request),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      denied.mock.calls.some(([, init]) => init?.method === "DELETE"),
+    ).toBe(false);
+    const stale = vi.fn(async (url: string, init?: RequestInit) =>
+      Response.json(
+        url.includes("mcp_allowed")
+          ? true
+          : init?.method === "DELETE" || url.includes("publications?")
+            ? []
+            : [{ id: starter.id, document: starter, revision: 6 }],
+      ),
+    );
+    vi.stubGlobal("fetch", stale);
+    await expect(
+      deleteDiagram(env(), principal, request),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      stale.mock.calls.find(([, init]) => init?.method === "DELETE")![0],
+    ).toContain("revision=eq.5");
+  });
   it("uses the shared semantic and routing validators for supplied JSON", () => {
     expect(validateDraft(starter).routingIssues).toEqual([]);
     const draft = validateDraft(starter);
@@ -248,6 +282,7 @@ describe("MCP transport and OAuth", () => {
         "read_diagram",
         "create_diagram",
         "edit_diagram",
+        "delete_diagram",
         "render_diagram",
         "submit_preset",
       ]),

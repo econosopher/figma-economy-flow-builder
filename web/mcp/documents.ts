@@ -15,6 +15,7 @@ import {
 import { presets, starter } from "../src/core/presets";
 import { checkStandard, standardMetadata } from "../src/core/standard";
 import {
+  deleteDocument,
   getDocument,
   saveDocument,
   type DocumentRow,
@@ -34,6 +35,10 @@ export const changeInput = z
     (v) => (v.edits !== undefined) !== (v.replacement !== undefined),
     "Provide edits OR replacement.",
   );
+export const deleteInput = z.object({
+  documentId: z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/),
+  expectedRevision: z.number().int().positive(),
+});
 export const createInput = z
   .object({
     operationId: z.string().uuid(),
@@ -213,4 +218,12 @@ export async function createDiagram(
     notices: imported.notices,
     standardIssues: checkStandard(document),
   };
+}
+export async function deleteDiagram(
+  env: AppEnv,
+  user: McpIdentity,
+  input: z.infer<typeof deleteInput>,
+) {
+  await requireCapability(env, user, "edit");
+  return deleteDocument(env, user, input.documentId, input.expectedRevision);
 }

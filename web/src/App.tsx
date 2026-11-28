@@ -28,6 +28,7 @@ import {
   Settings2,
   Share2,
   Sparkles,
+  Trash2,
   Undo2,
   X,
 } from "lucide-react";
@@ -74,6 +75,7 @@ import {
   localKey,
   persistSettings,
   readSaved,
+  removeLocal,
   saveLocal,
   storagePrefix,
   type SavedDocument,
@@ -157,6 +159,10 @@ function Editor() {
     [toast, setToast] = useState("");
   const [localItems, setLocalItems] = useState<SavedDocument[]>([]),
     [remoteItems, setRemoteItems] = useState<RemoteDocument[]>([]),
+    [pendingDelete, setPendingDelete] = useState<{
+      id: string;
+      name: string;
+    } | null>(null),
     [authCode, setAuthCode] = useState("");
   const [readonly, setReadonly] = useState(
       () =>
@@ -681,6 +687,29 @@ function Editor() {
         notify(e instanceof Error ? e.message : "Cloud library unavailable.");
       }
   }
+  async function deleteDiagram({ id, name }: { id: string; name: string }) {
+    try {
+      if (session)
+        await api(
+          `/documents/${encodeURIComponent(id)}`,
+          { method: "DELETE" },
+          owner,
+        ).catch((e) => {
+          // Never synced, or already deleted elsewhere: the local copy still goes.
+          if (!(e instanceof ApiError && e.status === 404)) throw e;
+        });
+      removeLocal(id, owner);
+      revisions.current.delete(localKey(id, owner));
+      cloudRevisions.current.delete(id);
+      setRemoteItems((items) => items.filter((i) => i.document.id !== id));
+      setLocalItems(listLocal(owner));
+      notify(`Deleted “${name}”.`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Could not delete the diagram.");
+    } finally {
+      setPendingDelete(null);
+    }
+  }
   const newCard = useCallback(
     (fromId?: string) => {
       try {
@@ -803,6 +832,22 @@ function Editor() {
     [commit, notify, selection],
   );
   const currentCount = layout.routes.filter((r) => !r.unresolved).length;
+  // The open diagram autosaves, which would write a deleted copy straight back.
+  const deleteButton = ({ id, name }: EconomyDocument) => (
+    <button
+      className="icon-button danger"
+      aria-label={`Delete ${name}`}
+      title={
+        id === doc.id
+          ? "Open another diagram before deleting this one"
+          : "Delete diagram"
+      }
+      disabled={id === doc.id}
+      onClick={() => setPendingDelete({ id, name })}
+    >
+      <Trash2 size={16} />
+    </button>
+  );
   const localFiltered = localItems.filter((i) =>
     i.document.name.toLowerCase().includes(search.toLowerCase()),
   );
@@ -1367,41 +1412,52 @@ function Editor() {
                         .includes(search.toLowerCase()),
                     )
                     .map((i) => (
-                      <button
+                      <div
+                        className="document-row"
                         key={`remote-${i.document.id}`}
+                      >
+                        <button
+                          onClick={() =>
+                            openDocument(i.document, i.is_preset, i.revision)
+                          }
+                        >
+                          <span>
+                            <strong>{i.document.name}</strong>
+                            <small>
+                              Cloud ·{" "}
+                              {new Date(i.updated_at).toLocaleDateString()}
+                            </small>
+                          </span>
+                          <ArrowRight size={16} />
+                        </button>
+                        {deleteButton(i.document)}
+                      </div>
+                    ))}
+                  {localFiltered.map((i) => (
+                    <div className="document-row" key={i.document.id}>
+                      <button
                         onClick={() =>
-                          openDocument(i.document, i.is_preset, i.revision)
+                          openDocument(
+                            i.document,
+                            !!i.isPreset,
+                            i.cloudRevision,
+                          )
                         }
                       >
                         <span>
-                          <strong>{i.document.name}</strong>
+                          <strong>
+                            {i.document.name}
+                            {i.isPreset && <em>Personal preset</em>}
+                          </strong>
                           <small>
-                            Cloud ·{" "}
-                            {new Date(i.updated_at).toLocaleDateString()}
+                            This browser ·{" "}
+                            {new Date(i.updatedAt).toLocaleDateString()}
                           </small>
                         </span>
                         <ArrowRight size={16} />
                       </button>
-                    ))}
-                  {localFiltered.map((i) => (
-                    <button
-                      key={i.document.id}
-                      onClick={() =>
-                        openDocument(i.document, !!i.isPreset, i.cloudRevision)
-                      }
-                    >
-                      <span>
-                        <strong>
-                          {i.document.name}
-                          {i.isPreset && <em>Personal preset</em>}
-                        </strong>
-                        <small>
-                          This browser ·{" "}
-                          {new Date(i.updatedAt).toLocaleDateString()}
-                        </small>
-                      </span>
-                      <ArrowRight size={16} />
-                    </button>
+                      {deleteButton(i.document)}
+                    </div>
                   ))}
                 </div>
               )}
@@ -1448,6 +1504,29 @@ function Editor() {
           doc={sourcesDocument}
           onClose={() => setSourcesDocument(null)}
         />
+      )}
+      {modal === "library" && pendingDelete && (
+        <Modal
+          title={`Delete “${pendingDelete.name}”?`}
+          description={
+            session
+              ? "This removes it from your account and this browser, along with its Community listing and any share links. It cannot be undone."
+              : "This removes it from this browser. It cannot be undone."
+          }
+          onClose={() => setPendingDelete(null)}
+        >
+          <div className="modal-actions">
+            <button className="button" onClick={() => setPendingDelete(null)}>
+              Cancel
+            </button>
+            <button
+              className="button danger"
+              onClick={() => void deleteDiagram(pendingDelete)}
+            >
+              Delete diagram
+            </button>
+          </div>
+        </Modal>
       )}
       {modal === "json" && (
         <Modal
