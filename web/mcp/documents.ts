@@ -67,8 +67,6 @@ export async function readDiagram(
     const rows = await rest<{ snapshot: EconomyDocument }[]>(
       env,
       `publications?id=eq.${id}&listed=eq.true&hidden=eq.false&select=snapshot`,
-      {},
-      String(env.SUPABASE_ANON_KEY),
     );
     if (!rows[0]) throw new HttpError(404, "Publication not found.");
     return {

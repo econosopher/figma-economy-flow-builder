@@ -12,7 +12,7 @@ async function asUser(id: string) {
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(
-    `create role anon;create role authenticated;create schema auth;create schema storage;create table auth.users(id uuid primary key);insert into auth.users values('${alice}'),('${bob}');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;grant execute on function auth.uid() to authenticated,anon;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid,bucket_id text);alter table storage.objects enable row level security;`,
+    `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;create table auth.users(id uuid primary key);insert into auth.users values('${alice}'),('${bob}');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;grant execute on function auth.uid() to authenticated,anon;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid,bucket_id text);alter table storage.objects enable row level security;`,
   );
   await db.exec(
     readFileSync(
@@ -32,8 +32,27 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/202609140003_release_gate.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
 }, 30000);
 afterAll(() => db.close());
+// What the Worker serves to the public: read with its own key, listed and
+// not moderated. Anonymous table reads are revoked by the release gate.
+async function gallery(where = "true") {
+  await db.exec("reset role;set role service_role");
+  return (
+    await db.query<{ id: string; title: string; snapshot: { name: string } }>(
+      `select id,title,snapshot from public.publications where listed and not hidden and ${where}`,
+    )
+  ).rows;
+}
 describe("database authorization and snapshot boundaries", () => {
   it("allows owner save but rejects stale revisions and cross-account reads", async () => {
     await asUser(alice);
@@ -66,10 +85,11 @@ describe("database authorization and snapshot boundaries", () => {
       `insert into public.publications(owner_id,document_id,title,author,snapshot) values($1,'diagram-a','Published version','Alice',$2)`,
       [alice, { name: "Snapshot" }],
     );
-    await db.exec("set role anon");
-    expect(
-      (await db.query("select title,snapshot from public.publications")).rows,
-    ).toHaveLength(1);
+    expect(await gallery()).toHaveLength(1);
+    await db.exec("reset role;set role anon");
+    await expect(
+      db.query("select title,snapshot from public.publications"),
+    ).rejects.toThrow("permission denied");
     await expect(db.query("select * from public.documents")).rejects.toThrow();
     await expect(
       db.query("select * from public.job_credentials"),
@@ -94,12 +114,8 @@ describe("database authorization and snapshot boundaries", () => {
     await expect(
       db.exec("update public.publications set hidden=false"),
     ).rejects.toThrow();
-    await db.exec(
-      "reset role;update public.publications set hidden=true;set role anon;select set_config('request.jwt.claim.sub','',false);",
-    );
-    expect(
-      (await db.query("select * from public.publications")).rows,
-    ).toHaveLength(0);
+    await db.exec("reset role;update public.publications set hidden=true;");
+    expect(await gallery()).toHaveLength(0);
   });
   it("revokes share access without altering the source diagram", async () => {
     await db.exec("reset role");
@@ -165,14 +181,7 @@ describe("automatic gallery visibility", () => {
       "automatic-a",
       doc("public"),
     ]);
-    await db.exec(
-      "reset role;set role anon;select set_config('request.jwt.claim.sub','',false)",
-    );
-    const rows = (
-      await db.query<{ id: string; snapshot: { name: string } }>(
-        "select id,snapshot from publications where document_id='automatic-a'",
-      )
-    ).rows;
+    const rows = await gallery("document_id='automatic-a'");
     expect(rows).toHaveLength(1);
     await asUser(alice);
     await db.query("select public.save_document($1,$2,1,false)", [
@@ -209,16 +218,7 @@ describe("automatic gallery visibility", () => {
         doc("public"),
       ]),
     ).rejects.toThrow("Revision conflict");
-    await db.exec(
-      "reset role;set role anon;select set_config('request.jwt.claim.sub','',false)",
-    );
-    expect(
-      (
-        await db.query(
-          "select * from publications where document_id='automatic-a'",
-        )
-      ).rows,
-    ).toHaveLength(0);
+    expect(await gallery("document_id='automatic-a'")).toHaveLength(0);
   });
   it("prevents a stale legacy publication from bypassing a lock", async () => {
     await db.exec("reset role");
@@ -245,16 +245,7 @@ describe("automatic gallery visibility", () => {
       "automatic-a",
       doc("public"),
     ]);
-    await db.exec(
-      "reset role;set role anon;select set_config('request.jwt.claim.sub','',false)",
-    );
-    expect(
-      (
-        await db.query(
-          "select * from publications where document_id='automatic-a'",
-        )
-      ).rows,
-    ).toHaveLength(0);
+    expect(await gallery("document_id='automatic-a'")).toHaveLength(0);
   });
   it("keeps private and empty new documents out of the gallery", async () => {
     await asUser(alice);
