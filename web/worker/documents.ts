@@ -42,6 +42,7 @@ export async function removeThumbnails(
       body: JSON.stringify({
         prefixes: publicationIds.map((id) => `${ownerId}/${id}.png`),
       }),
+      signal: AbortSignal.timeout(15000),
     },
   );
   await response.body?.cancel();
@@ -76,11 +77,12 @@ export async function deleteDocument(
         : "Revision conflict. Read the latest diagram before deleting it.",
     );
   }
+  // The diagram is already gone; a Storage failure must not report otherwise.
   await removeThumbnails(
     env,
     user.id,
     published.map((p) => p.id),
-  );
+  ).catch(() => {});
   return { deleted: true, id };
 }
 export async function saveDocument(

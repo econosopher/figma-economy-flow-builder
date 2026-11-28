@@ -123,10 +123,10 @@ describe("API boundaries", () => {
     expect(call[1].headers.get("Authorization")).toBe("Bearer user-session");
     expect(JSON.parse(call[1].body).p_expected_revision).toBe(2);
   });
-  it("deletes a diagram with the owner's token, clears its thumbnail and reports a missing one as not found", async () => {
+  it("deletes a diagram with the owner's token, asks Storage to drop its thumbnail without depending on it, and reports a missing one as not found", async () => {
     const mock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (url.includes("/auth/v1/user")) return Response.json(user);
-      if (url.includes("/storage/v1/")) return new Response(null);
+      if (url.includes("/storage/v1/")) throw new Error("Storage is down");
       if (url.includes("publications?"))
         return Response.json(url.includes("eq.gone") ? [] : [{ id: "pub-1" }]);
       return Response.json(url.includes("eq.gone") ? [] : [{ id: "mine" }]);
