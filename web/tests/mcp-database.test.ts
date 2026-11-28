@@ -25,6 +25,7 @@ beforeAll(async () => {
     "202609130001_economy_flow",
     "202609140001_diagram_visibility",
     "202609140002_mcp_catalog",
+    "202611280001_delete_diagram",
   ]) {
     await db.exec(
       readFileSync(
@@ -294,5 +295,91 @@ describe("backup restoration", () => {
     } finally {
       await restored.close();
     }
+  });
+});
+describe("diagram deletion", () => {
+  const count = async (from: string) =>
+    (await db.query<{ n: number }>(`select count(*)::int as n from ${from}`))
+      .rows[0].n;
+  async function share(owner: string, id: string) {
+    await db.exec("reset role");
+    await db.query(
+      "insert into share_links(owner_id,document_id,token_hash,snapshot) values($1,$2,$3,'{}')",
+      [owner, id, `hash-${id}`],
+    );
+  }
+  it("removes the owner's gallery snapshot, view count and share links, and nothing of another account's", async () => {
+    await user(alice);
+    await db.query("select save_document($1,$2,0,false)", [
+      "delete-a",
+      { ...starter, id: "delete-a", visibility: "public" },
+    ]);
+    await user(bob);
+    await db.query("select save_document($1,$2,0,false)", [
+      "delete-b",
+      { ...starter, id: "delete-b", visibility: "public" },
+    ]);
+    await share(alice, "delete-a");
+    await share(bob, "delete-b");
+    const publication = (
+      await db.query<{ id: string }>(
+        "select id from publications where document_id='delete-a'",
+      )
+    ).rows[0].id;
+    await db.query("select record_catalog_view($1,'delete-visitor',null)", [
+      `publication:${publication}`,
+    ]);
+
+    await user(bob);
+    expect(
+      await db.query("delete from documents where id='delete-a'"),
+    ).toMatchObject({ affectedRows: 0 });
+    await db.exec("reset role");
+    expect(await count("documents where id='delete-a'")).toBe(1);
+    expect(await count("publications where document_id='delete-a'")).toBe(1);
+    expect(await count("share_links where document_id='delete-a'")).toBe(1);
+
+    await user(alice);
+    expect(
+      await db.query("delete from documents where id='delete-a'"),
+    ).toMatchObject({ affectedRows: 1 });
+    await db.exec("reset role");
+    expect(await count("publications where document_id='delete-a'")).toBe(0);
+    expect(await count("share_links where document_id='delete-a'")).toBe(0);
+    expect(
+      await count(`catalog_counts where item_id='publication:${publication}'`),
+    ).toBe(0);
+    expect(await count("documents where id='delete-b'")).toBe(1);
+    expect(
+      await count("publications where document_id='delete-b' and listed"),
+    ).toBe(1);
+    expect(await count("share_links where document_id='delete-b'")).toBe(1);
+  });
+  it("lets a connected client delete only with the edit grant, taking the share links with it", async () => {
+    await user(alice);
+    await db.query("select save_document($1,$2,0,false)", [
+      "delete-c",
+      { ...starter, id: "delete-c", visibility: "private" },
+    ]);
+    await db.query(
+      "insert into mcp_grants(owner_id,client_id,can_read,can_edit) values($1,'delete-reader',true,false),($1,'delete-editor',true,true)",
+      [alice],
+    );
+    await share(alice, "delete-c");
+
+    await user(alice, "delete-reader");
+    expect(
+      await db.query("delete from documents where id='delete-c'"),
+    ).toMatchObject({ affectedRows: 0 });
+    await db.exec("reset role");
+    expect(await count("documents where id='delete-c'")).toBe(1);
+    expect(await count("share_links where document_id='delete-c'")).toBe(1);
+
+    await user(alice, "delete-editor");
+    expect(
+      await db.query("delete from documents where id='delete-c'"),
+    ).toMatchObject({ affectedRows: 1 });
+    await db.exec("reset role");
+    expect(await count("share_links where document_id='delete-c'")).toBe(0);
   });
 });

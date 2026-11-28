@@ -11,7 +11,7 @@ Both hosted environments have separate active Supabase accounts and OAuth config
 
 ## Connect
 
-Add the URL as a Streamable HTTP MCP server in your client. Complete Economy Flow sign-in and consent. Reading diagrams is required; editing is selected by default, and GitHub submissions are an optional separate permission. Revoke a connection at `/connections`. Revocation takes effect at the API and database even while an OAuth token remains unexpired.
+Add the URL as a Streamable HTTP MCP server in your client. Complete Economy Flow sign-in and consent. Reading diagrams is required; editing (create, edit and delete) is selected by default, and GitHub submissions are an optional separate permission. Revoke a connection at `/connections`. Revocation takes effect at the API and database even while an OAuth token remains unexpired.
 
 For Codex, add this to its MCP configuration, then run `codex mcp login economy-flow`. See [OpenAI's MCP configuration documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
 
@@ -48,6 +48,7 @@ Use the client's OAuth flow. Do not paste a Supabase service key, GitHub token, 
 | `preview_changes` | `documentId`, `expectedRevision`, and either `edits` or `replacement`. Returns a draft and diff. No save. |
 | `create_diagram` | `operationId`, optional `document` or `copyFrom`, optional `name` and `visibility`. Returns saved JSON, revision, visibility, editor URL and `standardIssues`. |
 | `edit_diagram` | `operationId` and `change` containing the same fields as `preview_changes`. Saves the batch atomically. |
+| `delete_diagram` | `documentId` and `expectedRevision`. Permanently deletes your diagram at that revision, with its Community listing, view count and share links. Returns `{ deleted, id }`; 409 if the diagram changed since it was read. There is no undo. |
 | `render_diagram` | v3 `document`. Returns SVG, a 2× PNG, routing issues, `standardIssues` and private download URLs. Previews expire after one hour. |
 | `preview_preset_submission` | `operationId`, `document`, `file`, `title`, `attribution`. Returns the exact public files and diff. |
 | `submit_preset` | The preview's `operationId`. Opens a public pull request and returns its URL. Never merges. |

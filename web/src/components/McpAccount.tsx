@@ -196,7 +196,7 @@ export function McpAccount() {
               checked={edit}
               onChange={(e) => setEdit(e.target.checked)}
             />{" "}
-            Create and edit your diagrams
+            Create, edit and delete your diagrams
           </label>
           <label>
             <input

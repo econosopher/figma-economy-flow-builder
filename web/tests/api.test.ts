@@ -123,6 +123,47 @@ describe("API boundaries", () => {
     expect(call[1].headers.get("Authorization")).toBe("Bearer user-session");
     expect(JSON.parse(call[1].body).p_expected_revision).toBe(2);
   });
+  it("deletes a diagram with the owner's token, clears its thumbnail and reports a missing one as not found", async () => {
+    const mock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes("/auth/v1/user")) return Response.json(user);
+      if (url.includes("/storage/v1/")) return new Response(null);
+      if (url.includes("publications?"))
+        return Response.json(url.includes("eq.gone") ? [] : [{ id: "pub-1" }]);
+      return Response.json(url.includes("eq.gone") ? [] : [{ id: "mine" }]);
+    });
+    vi.stubGlobal("fetch", mock);
+    const remove = (id: string) =>
+      worker.fetch(
+        new Request(`https://flow.example.com/api/documents/${id}`, {
+          method: "DELETE",
+          headers: {
+            Authorization: "Bearer user-session",
+            Origin: "https://flow.example.com",
+          },
+        }),
+        environment(),
+      );
+    const deleted = await remove("mine");
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toEqual({ deleted: true, id: "mine" });
+    const call = mock.mock.calls.find(
+      ([url, init]) => url.includes("documents?") && init?.method === "DELETE",
+    )!;
+    expect(new Headers(call[1]!.headers).get("Authorization")).toBe(
+      "Bearer user-session",
+    );
+    const storage = mock.mock.calls.find(([url]) =>
+      url.includes("/storage/v1/"),
+    )!;
+    expect(JSON.parse(String(storage[1]!.body)).prefixes).toEqual([
+      `${user.id}/pub-1.png`,
+    ]);
+    mock.mockClear();
+    expect((await remove("gone")).status).toBe(404);
+    expect(mock.mock.calls.some(([url]) => url.includes("/storage/v1/"))).toBe(
+      false,
+    );
+  });
   it("rejects foreign-origin mutations before using credentials", async () => {
     const mock = vi.fn();
     vi.stubGlobal("fetch", mock);

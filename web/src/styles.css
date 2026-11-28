@@ -815,18 +815,28 @@ a {
   display: flex;
   flex-direction: column;
 }
-.document-list > button {
+.document-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #e8eee5;
+}
+.document-row > button:first-child {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   background: #fff;
   border: 0;
-  border-bottom: 1px solid #e8eee5;
   padding: 18px 10px;
   text-align: left;
 }
-.document-list > button:hover {
+.document-row > button:first-child:hover {
   background: #f6f9f3;
+}
+.document-row > .icon-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 .document-list strong {
   display: block;

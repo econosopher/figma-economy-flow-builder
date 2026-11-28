@@ -25,6 +25,64 @@ export async function getDocument(env: AppEnv, user: Identity, id: string) {
   if (!rows[0]) throw new HttpError(404, "Diagram not found.");
   return rows[0];
 }
+export async function removeThumbnails(
+  env: AppEnv,
+  ownerId: string,
+  publicationIds: string[],
+) {
+  if (!publicationIds.length) return;
+  const response = await fetch(
+    `${env.SUPABASE_URL}/storage/v1/object/gallery-thumbnails`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        prefixes: publicationIds.map((id) => `${ownerId}/${id}.png`),
+      }),
+    },
+  );
+  await response.body?.cancel();
+}
+// Permanent. The database removes the diagram's gallery snapshot and share
+// links in the same transaction; Storage thumbnails are removed here.
+export async function deleteDocument(
+  env: AppEnv,
+  user: Identity,
+  id: string,
+  expectedRevision?: number,
+) {
+  const safe = safeId(id);
+  const published = await rest<{ id: string }[]>(
+    env,
+    `publications?owner_id=eq.${user.id}&document_id=eq.${safe}&select=id`,
+  );
+  const deleted = await rest<{ id: string }[]>(
+    env,
+    `documents?id=eq.${safe}&owner_id=eq.${user.id}${
+      expectedRevision === undefined ? "" : `&revision=eq.${expectedRevision}`
+    }&select=id`,
+    { method: "DELETE", headers: { Prefer: "return=representation" } },
+    user.token,
+  );
+  if (!deleted.length) {
+    if (expectedRevision !== undefined) await getDocument(env, user, id);
+    throw new HttpError(
+      expectedRevision === undefined ? 404 : 409,
+      expectedRevision === undefined
+        ? "Diagram not found."
+        : "Revision conflict. Read the latest diagram before deleting it.",
+    );
+  }
+  await removeThumbnails(
+    env,
+    user.id,
+    published.map((p) => p.id),
+  );
+  return { deleted: true, id };
+}
 export async function saveDocument(
   env: AppEnv,
   user: Identity,
