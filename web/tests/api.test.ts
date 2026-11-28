@@ -164,6 +164,25 @@ describe("API boundaries", () => {
       false,
     );
   });
+  it("opens a Community diagram with the Worker's own key, without the owner's ID", async () => {
+    const id = "33333333-3333-4333-8333-333333333333";
+    const mock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json([{ id, snapshot: blankDocument() }]),
+    );
+    vi.stubGlobal("fetch", mock);
+    const r = await worker.fetch(
+      new Request(`https://flow.example.com/api/gallery/${id}`),
+      environment(),
+    );
+    expect(r.status).toBe(200);
+    const [url, init] = mock.mock.calls[0];
+    expect(new Headers(init!.headers).get("Authorization")).toBe(
+      "Bearer server-only",
+    );
+    expect(url).toContain("listed=eq.true");
+    expect(url).toContain("hidden=eq.false");
+    expect(url).not.toContain("owner_id");
+  });
   it("rejects foreign-origin mutations before using credentials", async () => {
     const mock = vi.fn();
     vi.stubGlobal("fetch", mock);

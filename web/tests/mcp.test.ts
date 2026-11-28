@@ -8,6 +8,7 @@ import {
   deleteDiagram,
   editDiagram,
   previewChange,
+  readDiagram,
   validateDraft,
 } from "../mcp/documents";
 import { manifestSchema, submissionInput } from "../mcp/github";
@@ -167,6 +168,26 @@ describe("stable-ID editing", () => {
     expect(
       stale.mock.calls.find(([, init]) => init?.method === "DELETE")![0],
     ).toContain("revision=eq.5");
+  });
+  it("reads a Community diagram with the Worker's own key once the client may read", async () => {
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+      Response.json(
+        url.includes("mcp_allowed") ? true : [{ snapshot: starter }],
+      ),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const read = await readDiagram(
+      env(),
+      principal,
+      "publication:33333333-3333-4333-8333-333333333333",
+    );
+    expect(read.source).toBe("community");
+    const [, init] = fetcher.mock.calls.find(([url]) =>
+      url.includes("publications?"),
+    )!;
+    expect(new Headers(init!.headers).get("Authorization")).toBe(
+      "Bearer private",
+    );
   });
   it("uses the shared semantic and routing validators for supplied JSON", () => {
     expect(validateDraft(starter).routingIssues).toEqual([]);

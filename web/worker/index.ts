@@ -108,11 +108,11 @@ async function handle(request: Request, env: AppEnv): Promise<Response> {
     return json(await recordView(env, request, await bodyJson(request, 2048)));
   if (path === "/gallery" && method === "GET") {
     if (!cloudReady(env)) return json({ items: [], configured: false });
+    // Anonymous table reads are revoked (202609140003_release_gate.sql), so
+    // public reads go through the Worker's own key with the filters below.
     const items = await rest(
       env,
       "publications?hidden=eq.false&listed=eq.true&select=id,title,description,author,thumbnail_path,created_at&order=created_at.desc&limit=50",
-      {},
-      String(env.SUPABASE_ANON_KEY),
     );
     return json({ items });
   }
@@ -121,8 +121,6 @@ async function handle(request: Request, env: AppEnv): Promise<Response> {
     const rows = await rest<{ owner_id: string }[]>(
       env,
       `publications?id=eq.${thumbnailMatch[1]}&hidden=eq.false&listed=eq.true&select=owner_id`,
-      {},
-      String(env.SUPABASE_ANON_KEY),
     );
     if (!rows[0]) throw new HttpError(404, "Thumbnail unavailable.");
     const response = await fetch(
@@ -144,9 +142,7 @@ async function handle(request: Request, env: AppEnv): Promise<Response> {
   if (galleryMatch && method === "GET") {
     const rows = await rest<unknown[]>(
       env,
-      `publications?id=eq.${galleryMatch[1]}&hidden=eq.false&listed=eq.true`,
-      {},
-      String(env.SUPABASE_ANON_KEY),
+      `publications?id=eq.${galleryMatch[1]}&hidden=eq.false&listed=eq.true&select=id,title,description,author,snapshot,thumbnail_path,created_at,updated_at`,
     );
     if (!rows[0]) throw new HttpError(404, "This publication is unavailable.");
     return json(rows[0]);
