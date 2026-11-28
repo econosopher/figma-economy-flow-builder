@@ -1,3 +1,35 @@
+# Delete for saved diagrams: 28 November 2026
+
+Production at https://flow.gameeconomistconsulting.com runs commit `e33e957` (branch `feat/delete-diagram`, merged to main as PR #9, merge commit `a1247b7`). Production Worker version: `e8c473de-9443-4482-bde3-5e2ec2c00024`. Staging: `daad1110-8843-487e-9c5f-7969306a0cc2`. Both serve app `main-DnpEFQS9.js`. The previous production version, for rollback, is `73c03f07-bb94-4c7f-ae36-486610ae1da8`.
+
+## What went live
+
+- **Delete in the library.** Each row in My diagrams has a delete button with a confirm dialog that names the diagram. Signed in, one delete removes the account copy and this browser's copy; signed out, the browser copy. The open diagram's button is disabled, because autosave would write the copy back.
+- **Cleanup in the database.** Migration `202611280001_delete_diagram.sql` adds an after-delete trigger on `documents` that removes the diagram's publication (reports cascade), its view count and its share links in the same transaction. It was applied to staging and then production before each Worker deploy.
+- **Worker.** `DELETE /api/documents/:id` existed but nothing called it, it answered `{deleted: true}` whether or not a row matched, and it left publications and share links behind. It now returns 404 for a missing diagram and removes gallery thumbnails from Storage, best-effort.
+- **MCP.** `delete_diagram` (`documentId`, `expectedRevision`) behind the edit grant; 409 on a stale revision. The consent screen says edit covers delete. Connections that already hold the edit grant gain the tool; the `documents_mcp_delete` policy already let such a token delete through PostgREST.
+
+This is a hard delete. There is no trash and no revision history to restore from.
+
+## Verification
+
+- 154 automated tests, the type check, the production build and the staging dry run passed on the deployed commit; the two GitHub checks on PR #9 passed. The new tests cover the trigger and account isolation in PGlite, the route's token, 404 and Storage failure, the MCP permission and revision check, and local-copy removal. Each was seen to fail with the code it covers removed.
+- Both databases, read before and after the migration: `documents_cleanup` and `clean_deleted_diagram` present, row counts unchanged, no orphaned publications or share links.
+- Staging, in a signed-in browser: a throwaway diagram was made public and given a view link, then deleted from the library. Its `/api/catalog` entry and its publication row were gone, the view link returned 404 "This link has expired or been revoked", the five other diagrams were untouched and the browser copy was removed. A diagram that existed only in the browser deleted cleanly through the 404 path.
+- Production readback: the bundle matches staging, `/api/health` returns 200, `/mcp` and an unauthenticated `DELETE /api/documents/:id` return 401.
+- Production, in a signed-in browser: three superseded private drafts were deleted through the new button. The library went from 24 to 21 diagrams, the three removed ids were exactly the intended ones, and the existing share link on another diagram remained.
+- Not run: `delete_diagram` from a real MCP client against staging or production, and the scripted browser suites in `web/tests/browser/`.
+
+## Carried forward
+
+- Rollback is `wrangler rollback --env production` to the version above, then `drop trigger documents_cleanup on public.documents; drop function public.clean_deleted_diagram();` on the database.
+- A copy cached in another browser stays there until that browser deletes it. Saving it again returns the usual revision conflict.
+- Retrying an old `operationId` for a diagram deleted since still returns its saved receipt.
+- Seen during this release and not changed by it: `GET /api/gallery` and `GET /api/gallery/:id` return 401 "Access denied" on staging and production. The app browses through `/api/catalog`, which returns 200.
+- On the local dev server the page logs `NaN` SVG attribute errors on load. Not checked against the previous commit.
+
+---
+
 # Card layers, input spacing and box sizes: 16 November 2026
 
 Production at https://flow.gameeconomistconsulting.com runs commit `b6c420c` (branch `feat/card-layers`, merged to main as PR #7). Production Worker version: `73c03f07-bb94-4c7f-ae36-486610ae1da8`. Staging: `e9373af9-72ac-4063-99ab-9b95014187db`. Both serve app `main-06XAimc0.js`. The previous production version, for rollback, is `a836052e-0169-4c6c-9031-a515b5211cb6`.
