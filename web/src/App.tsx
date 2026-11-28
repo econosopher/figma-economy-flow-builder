@@ -698,7 +698,7 @@ function Editor() {
           // Never synced, or already deleted elsewhere: the local copy still goes.
           if (!(e instanceof ApiError && e.status === 404)) throw e;
         });
-      removeLocal(id, owner);
+      removeLocal(id, owner, docRef.current.id);
       revisions.current.delete(localKey(id, owner));
       cloudRevisions.current.delete(id);
       setRemoteItems((items) => items.filter((i) => i.document.id !== id));
