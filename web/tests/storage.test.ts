@@ -6,6 +6,7 @@ import {
   listLocal,
   localKey,
   removeLocal,
+  storagePrefix,
 } from "../src/lib/storage";
 class MemoryStorage {
   [key: string]: unknown;
@@ -55,5 +56,43 @@ describe("local recovery and conflicts", () => {
       null,
     );
     expect(readSaved(d.id, "bob")?.document.id).toBe(d.id);
+  });
+  it.each([
+    ["the open diagram when this browser has a copy of it", true, "open"],
+    ["the newest remaining copy when the open diagram has none", false, "kept"],
+  ])(
+    "reopens %s after the last-saved diagram is deleted",
+    (_label, openIsSaved, expected) => {
+      const ids = {
+        older: blankDocument(),
+        kept: blankDocument(),
+        open: blankDocument(),
+        gone: blankDocument(),
+      };
+      // Saved a minute apart, oldest first, so "newest remaining" is decided.
+      vi.useFakeTimers();
+      for (const [minute, key] of (
+        ["open", "older", "kept", "gone"] as const
+      ).entries()) {
+        vi.setSystemTime(new Date(Date.UTC(2026, 0, 1, 0, minute)));
+        if (key !== "open" || openIsSaved) saveLocal(ids[key], 0, "alice");
+      }
+      vi.useRealTimers();
+      removeLocal(ids.gone.id, "alice", ids.open.id);
+      expect(localStorage.getItem(`${storagePrefix}last:alice`)).toBe(
+        ids[expected as "open" | "kept"].id,
+      );
+    },
+  );
+  it("clears the reopen pointer only when no copy is left", () => {
+    const only = blankDocument();
+    saveLocal(only, 0, "alice");
+    removeLocal(only.id, "alice", blankDocument().id);
+    expect(localStorage.getItem(`${storagePrefix}last:alice`)).toBeNull();
+    const [kept, open] = [blankDocument(), blankDocument()];
+    saveLocal(kept, 0, "alice");
+    saveLocal(open, 0, "alice");
+    removeLocal(open.id, "alice", open.id);
+    expect(localStorage.getItem(`${storagePrefix}last:alice`)).toBe(kept.id);
   });
 });

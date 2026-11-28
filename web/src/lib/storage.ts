@@ -53,11 +53,19 @@ export function saveLocal(
   localStorage.setItem(`${storagePrefix}last:${owner}`, document.id);
   return next;
 }
-export function removeLocal(id: string, owner = "guest") {
+export function removeLocal(id: string, owner = "guest", openId?: string) {
   localStorage.removeItem(localKey(id, owner));
   localStorage.removeItem(`${localKey(id, owner)}:recovery`);
-  if (localStorage.getItem(`${storagePrefix}last:${owner}`) === id)
-    localStorage.removeItem(`${storagePrefix}last:${owner}`);
+  const last = `${storagePrefix}last:${owner}`;
+  if (localStorage.getItem(last) !== id) return;
+  // Start-up saves a copy of whatever is on screen when this pointer names
+  // nothing it can read, so keep it on a diagram this browser still holds.
+  const next =
+    openId && openId !== id && readSaved(openId, owner)
+      ? openId
+      : listLocal(owner)[0]?.document.id;
+  if (next) localStorage.setItem(last, next);
+  else localStorage.removeItem(last);
 }
 export function listLocal(owner = "guest"): SavedDocument[] {
   return Object.keys(localStorage)
