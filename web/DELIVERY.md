@@ -1,3 +1,33 @@
+# Community diagrams open again: 28 November 2026
+
+Production at https://flow.gameeconomistconsulting.com runs commit `d0c5469` (branch `fix/community-open`, merged to main as PR #11, merge commit `5129554`). Production Worker version: `7945424a-39fe-44d9-a98e-c31b81ed31bf`. Staging: `56719f60-ef0e-4c70-9348-9a6a51d310fe`. The app bundle is unchanged, `main-DnpEFQS9.js`; only the Worker differs. The previous production version, for rollback, is `e8c473de-9443-4482-bde3-5e2ec2c00024`.
+
+## What was wrong
+
+Opening a Community diagram returned 401 "Access denied" on staging and production, and so did an MCP read of `publication:<id>`. Both live databases carry `202609140003_release_gate.sql`, which revokes anonymous reads of `publications` and leaves an owner-only read policy. It was applied from `codex/gec-flow-release` (open PR #2) and never reached main, so main's Worker kept reading publications with the anon key. The fault dates from the first Worker deployed from main after that migration, on or before 14 November; it was found on 28 November.
+
+## What went live
+
+- `GET /api/gallery`, `GET /api/gallery/:id`, `GET /api/gallery/:id/thumbnail` and the MCP publication read use the Worker's own key with the `listed` and not-`hidden` filters.
+- `GET /api/gallery/:id` returns named columns only. It no longer returns the owner's ID.
+- `202609140003_release_gate.sql` is in main, unchanged from the branch. It was already applied to both databases, so nothing was run.
+- The database tests load the release gate, read the gallery the way the Worker does, and assert that an anonymous table read is refused.
+
+## Verification
+
+- 156 automated tests, the type check, the production build and the staging dry run passed on the deployed commit; the two GitHub checks on PR #11 passed. The two new tests were seen to fail with the anon key put back.
+- Before the fix, read from both databases: the anon role has no SELECT on `publications`, and the only permissive policy is `publications_owner_read`.
+- Staging, in a signed-in browser: the one Community diagram opened as a read-only snapshot from the library and from its `?gallery=` link. `GET /api/gallery` returned it, `GET /api/gallery/:id` returned the snapshot without `owner_id`, and an unknown id returned 404.
+- Production readback: `/api/health` 200, `GET /api/gallery` 200 with no items, an unknown id 404, `/api/catalog` 200, `/mcp` 401 without a token.
+- Not run: an open of a real Community diagram on production, because none is published there; the MCP publication read from a live client; a thumbnail fetch, because no publication has one.
+
+## Carried forward
+
+- The release-readiness checker from PR #2 (`assertReleaseReady`) is still not on main. Main serves any listed, unmoderated snapshot. The live databases were prepared for that checker; main matches their schema but not that intent.
+- Deleting the diagram that the browser's reopen pointer names, while another diagram is open, leaves no pointer. The next page load then saves a copy of the on-screen diagram into the account. Seen on staging on 28 November (one stray copy). A fix is drafted on branch `fix/delete-last-pointer` and not released.
+
+---
+
 # Delete for saved diagrams: 28 November 2026
 
 Production at https://flow.gameeconomistconsulting.com runs commit `e33e957` (branch `feat/delete-diagram`, merged to main as PR #9, merge commit `a1247b7`). Production Worker version: `e8c473de-9443-4482-bde3-5e2ec2c00024`. Staging: `daad1110-8843-487e-9c5f-7969306a0cc2`. Both serve app `main-DnpEFQS9.js`. The previous production version, for rollback, is `73c03f07-bb94-4c7f-ae36-486610ae1da8`.
