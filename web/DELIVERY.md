@@ -1,3 +1,33 @@
+# Delete no longer leaves a stray copy: 28 November 2026
+
+Production at https://flow.gameeconomistconsulting.com runs commit `c63c8dd` (branch `fix/delete-reopen-pointer`, merged to main as PR #13, merge commit `53b7deb`). Production Worker version: `0fdc2a88-fd00-4838-82cc-9f4b5515b848`. Staging: `5b40f152-05b9-4e8b-9839-80c1fda32ee9`. Both serve app `main-CEVr7gk8.js`. The Worker code is unchanged; only the app bundle differs. The previous production version, for rollback, is `7945424a-39fe-44d9-a98e-c31b81ed31bf`.
+
+## What was wrong
+
+The browser keeps a pointer to the diagram it reopens on start. Deleting that diagram cleared the pointer. On the next load the app found nothing to reopen, so it saved a copy of the diagram shown at start-up into the account. It happened when the deleted diagram was the last one saved in that browser and a different, unedited diagram was open. The fault shipped with delete in PR #9 earlier the same day.
+
+## What went live
+
+After a delete of the diagram the pointer names, the pointer moves to the open diagram if this browser holds a saved copy of it, otherwise to the newest saved copy left in this browser. It is cleared only when no copy is left. A first draft moved the pointer to the open diagram unconditionally; that fails when the open diagram is a read-only Community or shared view, which has no copy in the browser, so it was not released.
+
+## Verification
+
+- 159 automated tests, the type check, the production build and the staging dry run passed on the deployed commit; the two GitHub checks on PR #13 passed. The three new storage tests fail on the previous `removeLocal`, and two of them fail on the unreleased first draft.
+- Staging, in a signed-in browser on the new bundle, with the document list read from `/api/documents` before and after:
+  - The original sequence: a diagram with a browser copy open and unedited, the pointer naming a different diagram, that diagram deleted through the button. The pointer moved to the open diagram. After a reload the list went from 6 to 5 and no new ID appeared in two reads 12 seconds apart. The diagram deleted here was the stray copy the fault had left on staging.
+  - The read-only case: a throwaway diagram created (so the pointer named it), the Community diagram opened as a read-only snapshot, the throwaway deleted. The pointer moved to the newest remaining browser copy, the reload opened that diagram, and the list stayed at 5 with no new ID.
+- Production readback: the new bundle is served, `/api/health`, `/api/gallery` and `/api/catalog` return 200, and the signed-in account still has the same number of diagrams and reopens the same one, read twice 12 seconds apart.
+- Not run: a delete on production; the two-tab case; a signed-out delete in a browser.
+
+## Carried forward
+
+- When no saved copy is left in the browser after a delete, the pointer is cleared and the next load still saves a copy of the diagram shown at start-up. That is the same behaviour as a first sign-in on a new browser.
+- Traced in code, not run: another open tab can write a deleted diagram's browser copy back. That was on main before this change and is unchanged.
+- Traced in code, not run: the newest remaining browser copy can be a personal preset, which then reopens for direct editing. Main could already reach that state by saving a preset; this change adds a delete as a second way into it.
+- The release-readiness checker from PR #2 (`assertReleaseReady`) is still not on main.
+
+---
+
 # Community diagrams open again: 28 November 2026
 
 Production at https://flow.gameeconomistconsulting.com runs commit `d0c5469` (branch `fix/community-open`, merged to main as PR #11, merge commit `5129554`). Production Worker version: `7945424a-39fe-44d9-a98e-c31b81ed31bf`. Staging: `56719f60-ef0e-4c70-9348-9a6a51d310fe`. The app bundle is unchanged, `main-DnpEFQS9.js`; only the Worker differs. The previous production version, for rollback, is `e8c473de-9443-4482-bde3-5e2ec2c00024`.
@@ -24,7 +54,7 @@ Opening a Community diagram returned 401 "Access denied" on staging and producti
 ## Carried forward
 
 - The release-readiness checker from PR #2 (`assertReleaseReady`) is still not on main. Main serves any listed, unmoderated snapshot. The live databases were prepared for that checker; main matches their schema but not that intent.
-- Deleting the diagram that the browser's reopen pointer names, while another diagram is open, leaves no pointer. The next page load then saves a copy of the on-screen diagram into the account. Seen on staging on 28 November (one stray copy). A fix is drafted on branch `fix/delete-last-pointer` and not released.
+- Deleting the diagram that the browser's reopen pointer names, while another diagram is open, leaves no pointer. The next page load then saves a copy of the on-screen diagram into the account. Seen on staging on 28 November (one stray copy). Fixed in PR #13; see the entry above.
 
 ---
 
